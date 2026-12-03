@@ -68,14 +68,11 @@ def save_results(all_boxes, all_points, save_path, frames, img_folder, video_nam
             torch.backends.cuda.matmul.allow_tf32 = True
             torch.backends.cudnn.allow_tf32 = True
         inference_state = video_predictor.init_state(frame_list=frame_list, offload_video_to_cpu=True)
-        selected_frame_ids = [key_frame_idx for _ in range(len(all_boxes))]
-        for object_id, (point, box) in enumerate(zip(all_points, all_boxes)):
+        for object_id, box in enumerate(all_boxes):
             _, out_obj_ids, out_mask_logits = video_predictor.add_new_points_or_box(
                 inference_state=inference_state,
-                frame_idx=selected_frame_ids[object_id],
+                frame_idx=key_frame_idx,
                 obj_id=object_id,
-                points=np.array([point], dtype=np.float32),
-                labels=np.array([1], np.int32),
                 box=box,
             )
         video_segments = {}  # video_segments contains the per-frame segmentation results

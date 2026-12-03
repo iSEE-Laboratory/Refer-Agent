@@ -247,3 +247,18 @@ def add_simple_number_label(image, number, is_key_frame=False):
     draw.text(text_pos, text, fill='white', font=font, anchor='mm')
 
     return img
+
+
+def simple_concat_frames(ori_image_list):
+    image_list = [add_simple_number_label(image.copy(), i + 1)
+                  for i, image in enumerate(ori_image_list)]
+    w, h = image_list[0].size
+    if h <= w:
+        canvas = Image.new('RGB', (w * len(image_list), h), (240, 240, 240))
+        for i, image in enumerate(image_list):
+            canvas.paste(image, (i * w, 0))
+    else:
+        canvas = Image.new('RGB', (w, h * len(image_list)), (240, 240, 240))
+        for i, image in enumerate(image_list):
+            canvas.paste(image, (0, i * h))
+    return canvas

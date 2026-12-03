@@ -16,7 +16,7 @@ warnings.filterwarnings('ignore')
 
 
 class ImageScorer:
-    def __init__(self, clip_model_name="path/to/openai/clip-vit-base-patch32",
+    def __init__(self, clip_model_name="openai/clip-vit-base-patch32",
                  iqa_metric_name="brisque", iqa_metric_mode="NR"):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -74,7 +74,7 @@ def batch_score_videos(base_dir: str,
                        weights: Dict[str, float] = None,
                        iqa_metric_name: str = "brisque") -> Dict[str, Dict]:
     """Batch score all image frames in multiple video directories"""
-    meta = json.load(open('path/to/ReasonVOS/meta_expressions.json'))['videos']
+    meta = json.load(open('data/ReasonVOS/meta_expressions.json'))['videos']
 
     scorer = ImageScorer(iqa_metric_name=iqa_metric_name)
     video_scores = {}
@@ -152,11 +152,11 @@ def batch_score_videos(base_dir: str,
 
 def main():
     parser = argparse.ArgumentParser(description='Video frame quality scoring tool.')
-    parser.add_argument('--input_dir', default='path/to/ReasonVOS/JPEGImages',
+    parser.add_argument('--input_dir', default='data/ReasonVOS/JPEGImages',
                         help='Path to the directory containing video frame folders.')
     parser.add_argument('--weights', '-w', default='1.0,0',
                         help='Weights for (clip, iqa).')
-    parser.add_argument('--output', '-o', default='path/to/video_scores_reasonvos.json',
+    parser.add_argument('--output', '-o', default='output_concat/reasonvos/CLIP/video_scores_reasonvos.json',
                         help='Output JSON file path.')
     parser.add_argument('--iqa_metric', default='brisque',
                         help='IQA metric name from pyiqa.')
@@ -182,6 +182,7 @@ def main():
 
     all_video_scores = batch_score_videos(args.input_dir, weights, args.iqa_metric)
 
+    os.makedirs(os.path.dirname(args.output), exist_ok=True)
     with open(args.output, 'w', encoding='utf-8') as f:
         json.dump(all_video_scores, f, ensure_ascii=False, indent=2)
 

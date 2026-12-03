@@ -20,7 +20,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 OUTPUT = "./output_query_qa"
-OVIS_CHECKPOINT = "path/to/AIDC-AI/Ovis2.5-9B"
+OVIS_CHECKPOINT = "Ovis2.5-9B"
 
 
 def main(args):

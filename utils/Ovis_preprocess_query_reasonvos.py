@@ -20,7 +20,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 OUTPUT = "./output_query_qa"
-OVIS_CHECKPOINT = "path/to/AIDC-AI/Ovis2.5-9B"
+OVIS_CHECKPOINT = "Ovis2.5-9B"
 
 
 def main(args):
@@ -39,7 +39,7 @@ def main(args):
     os.makedirs(output_dir, exist_ok=True)
 
     # load data
-    root = 'path/to/ReasonVOS'
+    root = 'data/ReasonVOS'
     img_folder = os.path.join(root, 'JPEGImages')
     meta_file = os.path.join(root, "meta_expressions.json")
     with open(meta_file, "r") as f:

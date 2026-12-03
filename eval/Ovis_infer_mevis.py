@@ -29,7 +29,6 @@ import warnings
 warnings.filterwarnings("ignore")
 
 from utils.concat_frames_mevis import select_top_images, stitch_images, simple_concat_frames
-from utils.preprocess_mevis import ImageScorer
 
 # colormap
 color_list = utils.colormap()
@@ -49,7 +48,7 @@ transform = T.Compose([
 ])
 
 OUTPUT = "path/to/output"
-OVIS_CHECKPOINT = "path/to/AIDC-AI/Ovis2.5-9B"
+OVIS_CHECKPOINT = "Ovis2.5-9B"
 
 def main(args):
     print("Inference only supports for batch size = 1")
@@ -187,8 +186,8 @@ def score_frame_with_vlm(frames, query, attention_info, vl_model, pid):
             enable_thinking=True,
             enable_thinking_budget=True,
             max_new_tokens=4096,
-            thinking_budget=3584,
-            do_sample=True,
+            thinking_budget=1536,
+            do_sample=False,
             eos_token_id=vl_model.text_tokenizer.eos_token_id,
             pad_token_id=vl_model.text_tokenizer.pad_token_id
         )
@@ -270,8 +269,10 @@ def generate_descriptions_with_vlm(frame, query, key_frame_id, num_frame, vl_mod
             enable_thinking=True,
             enable_thinking_budget=True,
             max_new_tokens=4096,
-            thinking_budget=3584,
+            thinking_budget=1536,
             do_sample=True,
+            temperature=0.2,
+            top_p=0.9,
             eos_token_id=vl_model.text_tokenizer.eos_token_id,
             pad_token_id=vl_model.text_tokenizer.pad_token_id
         )
@@ -368,8 +369,10 @@ def generate_descriptions_with_vlm_cot(frame, query, key_frame_id, update_descri
             enable_thinking=True,
             enable_thinking_budget=True,
             max_new_tokens=4096,
-            thinking_budget=3584,
+            thinking_budget=1536,
             do_sample=True,
+            temperature=0.2,
+            top_p=0.9,
             eos_token_id=vl_model.text_tokenizer.eos_token_id,
             pad_token_id=vl_model.text_tokenizer.pad_token_id
         )
@@ -443,7 +446,7 @@ def grounding_with_vlm(frame, query, description, vl_model):
             enable_thinking_budget=False,
             max_new_tokens=2048,
             thinking_budget=1024,
-            do_sample=True,
+            do_sample=False,
             eos_token_id=vl_model.text_tokenizer.eos_token_id,
             pad_token_id=vl_model.text_tokenizer.pad_token_id
         )
@@ -512,101 +515,6 @@ def visualize_detection(image, mask=None, box=None):
         cv2.rectangle(res_img, (x1, y1), (x2, y2), color.tolist(), 2)
 
     return Image.fromarray(res_img)
-
-refine_grounding_prompt = """
-You are given an image containing one target outlined by a red bounding box.
-You are also given a query '{query}' and a description '{description}' about the image.
-Now you need to analyze the image in conjunction with the description, specifically determining whether the target outlined by the red bounding box matches the description.
-Based on your analysis, provide the coordinates of the **most critical** point for that target.
-Ensure that by combining the point coordinates and the current bounding box, you can accurately pinpoint the target that best matches the description.
-The description is the result of the analysis for the query in this image, so you may also appropriately consider information from the query to help you better understand and process the task.
-Find the <ref>{description}</ref> in the image. Please provide the point coordinates.
-"""
-def refine_grounding_with_vlm(frame, query, description, vl_model):
-    question = refine_grounding_prompt.format(query=query, description=description)
-
-    messages = [
-        {
-            "role": "system",
-            "content": "You are a helpful image grounding assistant"
-        },
-        {
-            "role": "user", "content": [{"type": "image", "image": frame},
-                                        {"type": "text", "text": question}]
-        }
-    ]
-
-    input_ids, pixel_values, grid_thws = vl_model.preprocess_inputs(
-        messages=messages,
-        add_generation_prompt=True,
-        enable_thinking=False,
-        max_pixels=896*896
-    )
-    input_ids = input_ids.cuda()
-    pixel_values = pixel_values.cuda().to(vl_model.dtype) if pixel_values is not None else None
-    grid_thws = grid_thws.cuda() if grid_thws is not None else None
-
-    with torch.no_grad():
-        outputs = vl_model.generate(
-            inputs=input_ids,
-            pixel_values=pixel_values,
-            grid_thws=grid_thws,
-            enable_thinking=False,
-            enable_thinking_budget=False,
-            max_new_tokens=2048,
-            thinking_budget=1024,
-            do_sample=True,
-            eos_token_id=vl_model.text_tokenizer.eos_token_id,
-            pad_token_id=vl_model.text_tokenizer.pad_token_id
-        )
-
-    response = vl_model.text_tokenizer.decode(outputs[0], skip_special_tokens=True, clean_up_tokenization_spaces=True)
-    response = response.strip().split('</think>')[-1]
-    response = response.replace('<points>', '<point>').replace('</points>', '</point>')
-    # response = response.replace('<bbox>', '<box>').replace('</bbox>', '</box>')
-
-    point_pattern = r'<point>\s*[\(\[\{]*\s*([\d\.]+)\s*[,\s]+\s*([\d\.]+)\s*[\)\]\}]*\s*</point>'
-    point_matches = re.findall(point_pattern, response)
-    points = []
-    for match in point_matches:
-        try:
-            x, y = [float(coord) for coord in match]
-            points.append(normalize_point_coordinates(x, y))
-        except ValueError:
-            continue
-    if points:
-        point = points[-1]
-    else:
-        point = None
-
-    # box_pattern = r'<box>\s*[\(\[\{]*\s*([\d\.]+)\s*[,\s]+\s*([\d\.]+)\s*[\)\]\},\s]*\s*[\(\[\{]*\s*([\d\.]+)\s*[,\s]+\s*([\d\.]+)\s*[\)\]\}]*\s*</box>'
-    # box_matches = re.findall(box_pattern, response)
-
-    # boxes = []
-    # for match in box_matches:
-    #     try:
-    #         x1, y1, x2, y2 = [float(coord) for coord in match]
-    #         boxes.append(normalize_coordinates(x1, y1, x2, y2))
-    #     except ValueError:
-    #         continue
-
-    # boxes = remove_duplicate_boxes(boxes)
-    # if boxes:
-    #     bbox = boxes[-1]
-    # else:
-    #     bbox = None
-    return point
-
-def normalize_point_coordinates(x, y):
-    if x > 1.0:
-        x = x / 1000
-    if y > 1.0:
-        y = y / 1000
-
-    x = max(0.0, min(1.0, x))
-    y = max(0.0, min(1.0, y))
-
-    return [x, y]
 
 def normalize_coordinates(x1, y1, x2, y2):
     if x1 > 1.0:
@@ -704,8 +612,8 @@ def image_qa_with_vlm(frames, query, questions, key_frame_id, vl_model):
             enable_thinking=True,
             enable_thinking_budget=True,
             max_new_tokens=4096,
-            thinking_budget=3584,
-            do_sample=True,
+            thinking_budget=1536,
+            do_sample=False,
             eos_token_id=vl_model.text_tokenizer.eos_token_id,
             pad_token_id=vl_model.text_tokenizer.pad_token_id
         )
@@ -858,9 +766,9 @@ def answer_qa_with_vlm(frame, questions, addition_info, vl_model):
             grid_thws=grid_thws,
             enable_thinking=True,
             enable_thinking_budget=True,
-            max_new_tokens=4096,
-            thinking_budget=3584,
-            do_sample=True,
+            max_new_tokens=2048,
+            thinking_budget=1536,
+            do_sample=False,
             eos_token_id=vl_model.text_tokenizer.eos_token_id,
             pad_token_id=vl_model.text_tokenizer.pad_token_id
         )
@@ -1134,16 +1042,6 @@ def convert_bbox(bbox, orig_height, orig_width):
     box_original = [abs_x1, abs_y1, abs_x2, abs_y2]
     return box_original
 
-def convert_point(point, orig_height, orig_width):
-    abs_x1 = int(point[0] * orig_width)
-    abs_y1 = int(point[1] * orig_height)
-
-    abs_x1 = max(0, min(orig_width, abs_x1))
-    abs_y1 = max(0, min(orig_height, abs_y1))
-
-    point_original = [abs_x1, abs_y1]
-    return point_original
-
 def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_list, result_dict, all_query_qa, all_CLIP_query_scores):
     text = 'processor %d' % pid
     with lock:
@@ -1162,8 +1060,6 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
         attn_implementation="flash_attention_2",
         trust_remote_code=True,
     ).to(device)
-    scorer = ImageScorer()
-
     all_results = []
 
     # 1. For each video
@@ -1231,24 +1127,7 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
                         CLIP_scores = {}
                         for frame in frames:
                             CLIP_scores[frame + '.jpg'] = CLIP_query_scores[frame + '.jpg']
-                        if all_descriptions:
-                            CLIP_descriptions_scores = {}
-                            for frame_name in CLIP_scores:
-                                frame_path = os.path.join(img_folder, video_name, frame_name)
-                                CLIP_descriptions_score = 0
-                                for description in all_descriptions:
-                                    cur_score = scorer.calculate_clip_score(frame_path, description)
-                                    CLIP_descriptions_score += cur_score
-                                CLIP_descriptions_score /= len(all_descriptions)
-                                CLIP_descriptions_scores[frame_name] = CLIP_descriptions_score
-                            CLIP_descriptions_scores = scorer.normalize_scores(CLIP_descriptions_scores)
-
-                            for frame_name in CLIP_scores:
-                                CLIP_scores[frame_name]['weighted_score'] = 0.1 * CLIP_scores[frame_name]['clip'] + 0.2 * CLIP_descriptions_scores[frame_name]
-                        else:
-                            for frame_name in CLIP_scores:
-                                CLIP_scores[frame_name]['weighted_score'] = 0.1 * CLIP_scores[frame_name]['clip']
-                        selected_frames = select_top_images(CLIP_scores, 'weighted_score', start_frame_idx, end_frame_idx)
+                        selected_frames = select_top_images(CLIP_scores, 'clip', start_frame_idx, end_frame_idx)
                         selected_frames_ids = [frames.index(selected_frame.replace('.jpg', '')) for selected_frame in selected_frames]
                         selected_frames_PIL = [src_imgs[selected_frame_id] for selected_frame_id in selected_frames_ids]
                         combined_image = simple_concat_frames(selected_frames_PIL)
@@ -1263,7 +1142,7 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
 
                         scored_items = []
                         for idx, selected_frame in enumerate(selected_frames):
-                            cur_score = 0.0 * CLIP_scores[selected_frame]['weighted_score'] + 0.7 * Ovis_scores[idx]
+                            cur_score = 0.3 * CLIP_scores[selected_frame]['clip'] + 0.7 * Ovis_scores[idx]
                             scored_items.append({
                                 'original_idx': idx,
                                 'score': cur_score
@@ -1327,33 +1206,23 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
                         
                         all_descriptions = []
                         grounding_bboxes = []
-                        grounding_points = []
                         if descriptions:
                             for description in descriptions:
                                 for query_round_grounding in range(args.max_query_num):
                                     grounding_bbox = grounding_with_vlm(original_key_frame, exp, description, ovis_model)
-                                    
-                                    if not grounding_bbox:
-                                        continue
-
-                                    converted_box = convert_bbox(grounding_bbox, orig_height, orig_width)
-                                    labeled_key_frame = visualize_box(bytes_imgs[key_frame_idx], converted_box)
-                                    grounding_point = refine_grounding_with_vlm(labeled_key_frame, exp, description, ovis_model)
-
-                                    if grounding_point and grounding_bbox:
+                                    if grounding_bbox:
                                         break
 
-                                if grounding_point and grounding_bbox:
-                                    grounding_points.append(grounding_point)
+                                if grounding_bbox:
                                     grounding_bboxes.append(grounding_bbox)
                                     all_descriptions.append(description)
 
                         all_boxes = [convert_bbox(bbox, orig_height, orig_width) for bbox in grounding_bboxes]
-                        all_points = [convert_point(point, orig_height, orig_width) for point in grounding_points]
-                        if grounding_bboxes and grounding_points:
+                        all_points = []
+                        if grounding_bboxes:
                             last_key_frame_idx = key_frame_idx
                             last_boxes = [convert_bbox(bbox, orig_height, orig_width) for bbox in grounding_bboxes]
-                            last_points = [convert_point(point, orig_height, orig_width) for point in grounding_points]
+                            last_points = []
 
                         if update_frame_round + 1 < args.max_update_frame_num:
                             frame_query_qa = [
@@ -1427,33 +1296,23 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
                                     descriptions = generate_descriptions_with_vlm_cot(combined_image, exp, key_frame_id + 1, update_descriptions_cots, len(selected_frame_list), ovis_model, pid)
 
                         grounding_bboxes = []
-                        grounding_points = []
                         if descriptions:
                             for description in descriptions:
                                 for query_round_grounding in range(args.max_query_num):
                                     grounding_bbox = grounding_with_vlm(original_key_frame, exp, description, ovis_model)
-
-                                    if not grounding_bbox:
-                                        continue
-
-                                    converted_box = convert_bbox(grounding_bbox, orig_height, orig_width)
-                                    labeled_key_frame = visualize_box(bytes_imgs[key_frame_idx], converted_box)
-                                    grounding_point = refine_grounding_with_vlm(labeled_key_frame, exp, description, ovis_model)
-
-                                    if grounding_point and grounding_bbox:
+                                    if grounding_bbox:
                                         break
 
-                                if grounding_point and grounding_bbox:
-                                    grounding_points.append(grounding_point)
+                                if grounding_bbox:
                                     grounding_bboxes.append(grounding_bbox)
                                     all_descriptions.append(description)
 
                         all_boxes = [convert_bbox(bbox, orig_height, orig_width) for bbox in grounding_bboxes]
-                        all_points = [convert_point(point, orig_height, orig_width) for point in grounding_points]
-                        if grounding_bboxes and grounding_points:
+                        all_points = []
+                        if grounding_bboxes:
                             last_key_frame_idx = key_frame_idx
                             last_boxes = [convert_bbox(bbox, orig_height, orig_width) for bbox in grounding_bboxes]
-                            last_points = [convert_point(point, orig_height, orig_width) for point in grounding_points]
+                            last_points = []
 
                         if update_descriptions_round + 1 < args.max_update_descriptions_num and all_descriptions and all_boxes:
                             # QA extraction
@@ -1461,8 +1320,8 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
 
                             addition_info = ''
 
-                            query_qa_static = all_query_qa[video_exp].get('static', [])
-                            questions_static = convert_qa_for_answer_prompt(query_qa_static)
+                            query_qa = all_query_qa[video_exp].get('qa_complete', [])
+                            questions_qa = convert_qa_for_answer_prompt(query_qa)
 
                             # query QA(Input: img_with_box, QA) (Output: answer, reason)
                             update_descriptions_info.clear()
@@ -1471,13 +1330,13 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
                                 img_with_box = visualize_box(bytes_imgs[key_frame_idx], bbox)
 
                                 for query_round in range(args.max_query_num):
-                                    answers_static = answer_qa_with_vlm(img_with_box, questions_static, addition_info, ovis_model)['answers']
-                                    if answers_static:
+                                    answers_qa = answer_qa_with_vlm(img_with_box, questions_qa, addition_info, ovis_model)['answers']
+                                    if answers_qa:
                                         break
 
                                 reasons_for_cur_description = []
                                 error_fg = False
-                                for qa_data, answer in zip(query_qa_static, answers_static):
+                                for qa_data, answer in zip(query_qa, answers_qa):
                                     if qa_data.get('correct_answer', 'A') not in answer.get('answer', ['A']):
                                         error_fg = True
                                     reasons_for_cur_description.append(answer.get('reason', ''))
@@ -1490,7 +1349,7 @@ def sub_processor(lock, pid, args, data, save_path_prefix, img_folder, video_lis
                                     'feedback': reasons_for_cur_description
                                 })
 
-                            if error_cnt > 0:
+                            if error_cnt / len(all_boxes) > 0.3:
                                 need_update_descriptions = True
                                 update_descriptions_cots.append(update_descriptions_info)
                             else:
@@ -1548,8 +1407,8 @@ if __name__ == '__main__':
                         help='valid or valid_u')
     parser.add_argument("--visualize", action='store_true')
     parser.add_argument("--max_query_num", default=3, type=int)
-    parser.add_argument("--max_update_descriptions_num", "-max_desc", default=2, type=int)
-    parser.add_argument("--max_update_frame_num", "-max_frame", default=2, type=int)
+    parser.add_argument("--max_update_descriptions_num", "-max_desc", default=3, type=int)
+    parser.add_argument("--max_update_frame_num", "-max_frame", default=3, type=int)
     parser.add_argument('--num_gpus', '-ng', type=int, required=True,
                         help='number of CUDA gpus to run on. mutually exclusive with \'gpu_ids\'')
     args = parser.parse_args()

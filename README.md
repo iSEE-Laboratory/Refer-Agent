@@ -62,7 +62,7 @@ cd ../..
 Download Ovis2.5-9B weights:
 
 ```bash
-huggingface-cli download --type model AIDC-AI/Ovis2.5-9B --local-dir ./AIDC-AI
+huggingface-cli download --type model AIDC-AI/Ovis2.5-9B --local-dir ./Ovis2.5-9B
 pip install flash-attn==2.7.0.post2 --no-build-isolation
 ```
 
@@ -130,10 +130,14 @@ PYTHONPATH=. python utils/Ovis_preprocess_query_reasonvos.py -ng 8 --split valid
 
 # Step2: Inference
 PYTHONPATH=. python eval/Ovis_infer_reasonvos.py -ng 8 --split valid
-PYTHONPATH=. python eval/post_processing.py --all_results_path "path/to/all_results.json"
+PYTHONPATH=. python eval/post_processing.py -ng 8 \
+  --all_results_path output/Annotations/all_results.json
 
 # Step3: Evaluation
-PYTHONPATH=. python eval/eval_reasonvos.py --pred_path "path/to/output"
+PYTHONPATH=. python eval/eval_reasonvos.py \
+  --meta_exp_path data/ReasonVOS/meta_expressions.json \
+  --mask_path data/ReasonVOS/Annotations \
+  --pred_path output/Annotations
 ```
 
 ### GroundMoRe
